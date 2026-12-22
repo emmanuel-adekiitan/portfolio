@@ -64,7 +64,7 @@ data "aws_iam_policy_document" "github_oidc_site_trust" {
   }
 }
 
-# --- Role 1: Terraform Infra Role (State + S3/CloudFront/OAC management) ---
+# --- Role 1: Terraform Infra Role (State + OIDC/IAM reads + S3/CloudFront/OAC management) ---
 
 resource "aws_iam_role" "github_deploy_infra" {
   name               = "github-oidc-portfolio-infra"
@@ -94,7 +94,34 @@ data "aws_iam_policy_document" "github_deploy_infra_permissions" {
     resources = ["arn:aws:s3:::${var.tfstate_bucket_name}/*"]
   }
 
-  # Portfolio S3 bucket management (explicit actions rather than wildcard)
+  # Read-only OIDC provider refresh for data.aws_iam_openid_connect_provider.github
+  statement {
+    sid    = "GitHubOidcProviderReads"
+    effect = "Allow"
+    actions = [
+      "iam:ListOpenIDConnectProviders",
+      "iam:GetOpenIDConnectProvider"
+    ]
+    resources = ["*"]
+  }
+
+  # Read-only IAM role/policy refresh for the two GitHub OIDC roles
+  statement {
+    sid    = "PortfolioOidcRoleReads"
+    effect = "Allow"
+    actions = [
+      "iam:GetRole",
+      "iam:ListRolePolicies",
+      "iam:GetRolePolicy",
+      "iam:ListAttachedRolePolicies"
+    ]
+    resources = [
+      aws_iam_role.github_deploy_infra.arn,
+      aws_iam_role.github_deploy_site.arn
+    ]
+  }
+
+  # Portfolio S3 bucket management + refresh sub-resource reads
   statement {
     sid    = "PortfolioBucketAdmin"
     effect = "Allow"
@@ -113,6 +140,15 @@ data "aws_iam_policy_document" "github_deploy_infra_permissions" {
       "s3:PutBucketVersioning",
       "s3:GetBucketOwnershipControls",
       "s3:PutBucketOwnershipControls",
+      "s3:GetBucketCORS",
+      "s3:GetBucketWebsite",
+      "s3:GetAccelerateConfiguration",
+      "s3:GetBucketRequestPayment",
+      "s3:GetBucketLogging",
+      "s3:GetLifecycleConfiguration",
+      "s3:GetReplicationConfiguration",
+      "s3:GetBucketObjectLockConfiguration",
+      "s3:GetBucketTagging",
       "s3:GetObject",
       "s3:PutObject",
       "s3:DeleteObject"
