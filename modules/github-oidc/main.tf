@@ -135,6 +135,7 @@ data "aws_iam_policy_document" "github_deploy_infra_permissions" {
       "s3:GetBucketPublicAccessBlock",
       "s3:PutBucketPublicAccessBlock",
       "s3:GetBucketEncryption",
+      "s3:GetEncryptionConfiguration",
       "s3:PutBucketEncryption",
       "s3:GetBucketVersioning",
       "s3:PutBucketVersioning",
