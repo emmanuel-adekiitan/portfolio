@@ -1,0 +1,90 @@
+name: Deploy Portfolio Site (DevSecOps)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "site/**"
+      - ".github/workflows/deploy-site.yml"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: site-deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ca-central-1
+  S3_BUCKET: opemma-portfolio-prod-2026
+  CLOUDFRONT_DIST_ID: ${{ vars.CLOUDFRONT_DISTRIBUTION_ID }}
+
+jobs:
+  site-security-check:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+
+      - name: Secret scan (Gitleaks)
+        uses: gitleaks/gitleaks-action@v3 # Pin to verified SHA in prod
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verify site bundle hygiene
+        run: |
+          test -f site/index.html
+          if find site -name '.DS_Store' -o -name '*.tf' -o -name '.env*' | grep -q .; then
+            echo "Disallowed files detected inside site/"
+            exit 1
+          fi
+          ls -la site/
+
+  deploy-site:
+    needs: site-security-check
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@ff717079ee2060e4bcee96c4779b553acc87447c
+        with:
+          role-to-assume: ${{ vars.AWS_SITE_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Sync immutable assets to S3
+        run: |
+          aws s3 sync ./site "s3://${{ env.S3_BUCKET }}" \
+            --delete \
+            --exclude "index.html" \
+            --exclude "*.tf" \
+            --exclude ".DS_Store" \
+            --cache-control "public, max-age=31536000, immutable"
+
+      - name: Upload index.html (no-cache)
+        run: |
+          aws s3 cp ./site/index.html "s3://${{ env.S3_BUCKET }}/index.html" \
+            --content-type "text/html; charset=utf-8" \
+            --cache-control "no-cache, no-store, must-revalidate"
+
+      - name: Invalidate and wait for CloudFront
+        if: env.CLOUDFRONT_DIST_ID != ''
+        run: |
+          INVALIDATION_ID=$(aws cloudfront create-invalidation \
+            --distribution-id "${{ env.CLOUDFRONT_DIST_ID }}" \
+            --paths "/*" \
+            --query "Invalidation.Id" \
+            --output text)
+          echo "Created invalidation: $INVALIDATION_ID"
+          aws cloudfront wait invalidation-completed \
+            --distribution-id "${{ env.CLOUDFRONT_DIST_ID }}" \
+            --id "$INVALIDATION_ID"
