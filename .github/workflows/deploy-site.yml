@@ -8,7 +8,8 @@ on:
       - ".github/workflows/deploy-site.yml"
   workflow_dispatch:
 
-permissions: {}
+permissions:
+  contents: read
 
 concurrency:
   group: site-deploy-${{ github.ref }}
@@ -31,7 +32,7 @@ jobs:
           fetch-depth: 0
 
       - name: Secret scan (Gitleaks)
-        uses: gitleaks/gitleaks-action@v3 # Pin to verified SHA in prod
+        uses: gitleaks/gitleaks-action@v3 # Replace with verified 40-char commit SHA
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
