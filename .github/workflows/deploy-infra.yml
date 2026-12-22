@@ -58,6 +58,7 @@ jobs:
           scan-type: config
           scanners: misconfig
           scan-ref: "."
+          trivyignores: .trivyignore
           format: sarif
           output: trivy-iac.sarif
           severity: HIGH,CRITICAL
@@ -85,7 +86,7 @@ jobs:
 
       - name: Upload Trivy SARIF
         if: always() && hashFiles('trivy-iac.sarif') != ''
-        uses: github/codeql-action/upload-sarif@v4 # Pin to verified v4 commit SHA
+        uses: github/codeql-action/upload-sarif@v4 # Replace with verified v4 commit SHA per policy
         with:
           sarif_file: trivy-iac.sarif
         continue-on-error: true

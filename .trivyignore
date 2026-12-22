@@ -1,0 +1,8 @@
+# Portfolio is served via CloudFront OAC using SSE-S3; avoid KMS key cost on Free Tier.
+AWS-0132
+
+# AWS WAFv2 incurs recurring monthly charges outside Free Tier portfolio budget.
+AWS-0011
+
+# Edge delivery sits behind CloudFront; S3 server access logging omitted intentionally.
+AWS-0089
