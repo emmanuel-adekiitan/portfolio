@@ -15,7 +15,8 @@ on:
       - ".github/workflows/deploy-infra.yml"
   workflow_dispatch:
 
-permissions: {}
+permissions:
+  contents: read
 
 concurrency:
   group: terraform-${{ github.ref }}
@@ -34,18 +35,17 @@ jobs:
       security-events: write
     steps:
       - name: Checkout repository
-        # Replace 11d5960a326750d5838078e36cf38b85af677262 with verified commit SHA for actions/checkout (v4/v6)
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           fetch-depth: 0
 
       - name: Secret scan (Gitleaks)
-        uses: gitleaks/gitleaks-action@v3 # Pin to verified SHA in prod
+        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Setup Terraform
-        uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
+        uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd
         with:
           terraform_version: ${{ env.TF_VERSION }}
 
@@ -53,7 +53,7 @@ jobs:
         run: terraform fmt -check -recursive
 
       - name: IaC misconfiguration scan (Trivy)
-        uses: aquasecurity/trivy-action@a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8 # Pin to verified clean SHA
+        uses: aquasecurity/trivy-action@a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8
         with:
           scan-type: config
           scanners: misconfig
@@ -63,9 +63,29 @@ jobs:
           severity: HIGH,CRITICAL
           exit-code: "1"
 
+      - name: Print Trivy IaC findings summary
+        if: always() && hashFiles('trivy-iac.sarif') != ''
+        run: |
+          python3 - <<'PY'
+          import json
+          with open("trivy-iac.sarif") as f:
+              data = json.load(f)
+          results = [r for run in data.get("runs", []) for r in run.get("results", [])]
+          print(f"Trivy SARIF findings: {len(results)}")
+          for res in results:
+              rid = res.get("ruleId")
+              lvl = res.get("level")
+              msg = res.get("message", {}).get("text", "")
+              locs = [
+                  f"{l['physicalLocation']['artifactLocation']['uri']}:{l['physicalLocation']['region']['startLine']}"
+                  for l in res.get("locations", [])
+              ]
+              print(f"- [{lvl}] {rid} @ {', '.join(locs)} -> {msg}")
+          PY
+
       - name: Upload Trivy SARIF
-        if: always()
-        uses: github/codeql-action/upload-sarif@6c5e0c29fc5fd9142d11e4ec66d615dd8aeeb0fc # v3
+        if: always() && hashFiles('trivy-iac.sarif') != ''
+        uses: github/codeql-action/upload-sarif@v4 # Pin to verified v4 commit SHA
         with:
           sarif_file: trivy-iac.sarif
         continue-on-error: true
@@ -88,7 +108,7 @@ jobs:
           terraform_version: ${{ env.TF_VERSION }}
 
       - name: Configure AWS credentials (OIDC)
-        uses: aws-actions/configure-aws-credentials@ff717079ee2060e4bcee96c4779b553acc87447c # v4
+        uses: aws-actions/configure-aws-credentials@ff717079ee2060e4bcee96c4779b553acc87447c
         with:
           role-to-assume: ${{ vars.AWS_INFRA_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
@@ -117,7 +137,7 @@ jobs:
 
       - name: Upload plan artifact
         if: success() && steps.plan_check.outputs.has_changes == 'true'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: tfplan-${{ github.run_id }}
           path: tfplan
@@ -144,7 +164,7 @@ jobs:
           terraform_version: ${{ env.TF_VERSION }}
 
       - name: Download plan artifact
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: tfplan-${{ github.run_id }}
 
